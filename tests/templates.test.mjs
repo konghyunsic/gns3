@@ -119,7 +119,7 @@ test('buildScripts generates all 3 Bash scripts and passes bash -n including emb
   assertBashSyntaxValid(stopScript, 'embedded stop_portal.sh');
 });
 
-test('deploy_ssh_key_portal.sh expands EOF_HTML into working JS with valid Windows paths', () => {
+test('deploy_ssh_key_portal.sh expands EOF_HTML into working JS with valid Windows paths', async () => {
   const script = buildScripts(DEFAULT_CONFIG)['deploy_ssh_key_portal.sh'];
   const match = script.match(/<<\s+EOF_HTML\r?\n([\s\S]*?)\r?\nEOF_HTML/);
   assert.ok(match, 'EOF_HTML heredoc missing');
@@ -140,26 +140,59 @@ test('deploy_ssh_key_portal.sh expands EOF_HTML into working JS with valid Windo
   assert.ok(scriptMatch, 'Inline <script> missing from expanded portal HTML');
 
   const boxes = new Map();
+  let copiedViaExecCommand = '';
+  let execCommandCalled = false;
+  const bodyChildren = [];
   const fakeDoc = {
+    body: {
+      appendChild(el) {
+        bodyChildren.push(el);
+      },
+    },
     getElementById(id) {
       const box = { textContent: '', children: [], appendChild(c) { this.children.push(c); } };
       boxes.set(id, box);
       return box;
     },
-    createElement() {
+    createElement(tag) {
+      if (tag === 'textarea') {
+        return {
+          value: '',
+          style: {},
+          setAttribute() {},
+          select() {
+            copiedViaExecCommand = this.value;
+          },
+          remove() {},
+        };
+      }
       return { className: '', textContent: '', onclick: null };
+    },
+    execCommand(cmd) {
+      if (cmd === 'copy') {
+        execCommandCalled = true;
+        return true;
+      }
+      return false;
     },
   };
   const fakeWin = { location: { origin: 'http://192.168.56.10:8080' } };
+  const fakeNav = {}; // Plain HTTP origin where navigator.clipboard is undefined
 
-  const fn = new Function('window', 'document', scriptMatch[1]);
-  fn(fakeWin, fakeDoc);
+  const fn = new Function('window', 'document', 'navigator', 'setTimeout', scriptMatch[1]);
+  fn(fakeWin, fakeDoc, fakeNav, () => {});
 
   assert.match(boxes.get('cmd-linux').textContent, /curl -fsSLO http:\/\/192\.168\.56\.10:8080\/rocky_root_id_ed25519/);
   assert.match(boxes.get('cmd-win').textContent, /-OutFile "\.\\rocky_root_id_ed25519"/);
   assert.match(boxes.get('cmd-win').textContent, /icacls "\.\\rocky_root_id_ed25519" \/inheritance:r \/grant:r "\$env:USERNAME:R"/);
   assert.match(boxes.get('cmd-win').textContent, /ssh -i \.\\rocky_root_id_ed25519 rocky@172\.16\.0\.12/);
   assert.match(boxes.get('cmd-server').textContent, /curl -fsSL http:\/\/192\.168\.56\.10:8080\/apply_ssh_key_from_web\.sh \| sudo bash/);
+
+  const linuxCopyBtn = boxes.get('cmd-linux').children[0];
+  await linuxCopyBtn.onclick();
+  assert.equal(execCommandCalled, true, 'Expected execCommand("copy") fallback over plain HTTP');
+  assert.match(copiedViaExecCommand, /curl -fsSLO http:\/\/192\.168\.56\.10:8080\/rocky_root_id_ed25519/);
+  assert.equal(linuxCopyBtn.textContent, '복사됨');
 });
 
 test('custom config substitutes cleanly across snippets and scripts and passes bash -n', () => {
@@ -264,6 +297,14 @@ test('Review Focus: strips trailing .pub from keyPath and rejects relative paths
   const relCase = normalizeConfig({ keyPath: 'relative/id_ed25519' });
   assert.ok(relCase.errors.keyPath);
   assert.equal(relCase.config.keyPath, DEFAULT_CONFIG.keyPath);
+});
+
+test('Review Focus: keyName rejects dot traversal and leading hyphens', () => {
+  for (const badName of ['.', '..', 'key..name', '-R', '.hidden']) {
+    const { config, errors } = normalizeConfig({ keyName: badName });
+    assert.ok(errors.keyName, `Expected error for keyName=${badName}`);
+    assert.equal(config.keyName, DEFAULT_CONFIG.keyName);
+  }
 });
 
 test('Review Focus: empty optional dns2 produces clean single-DNS Bash and YAML', () => {

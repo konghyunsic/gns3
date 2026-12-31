@@ -58,7 +58,7 @@ export const CHECKLIST_ITEMS = Object.freeze([
 
 const ABS_PATH_RE = /^\/[A-Za-z0-9._/-]+$/;
 const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
-const KEY_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const KEY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SAFE_PASS_RE = /^[!-~]{4,64}$/;
 const FORBIDDEN_PASS_CHARS = /['"`$\\;|&<>]/;
 
@@ -122,10 +122,10 @@ export function normalizeConfig(raw = {}) {
   }
 
   const keyName = read('keyName');
-  if (KEY_NAME_RE.test(keyName)) {
+  if (KEY_NAME_RE.test(keyName) && !keyName.includes('..')) {
     config.keyName = keyName;
   } else {
-    errors.keyName = '배포 키 파일명은 영문·숫자·._- 만 사용할 수 있습니다. 기본값으로 대체했습니다.';
+    errors.keyName = '배포 키 파일명은 영문·숫자로 시작하며 연속 점(..) 없이 영문·숫자·._- 만 사용할 수 있습니다. 기본값으로 대체했습니다.';
   }
 
   const vmUser = read('vmUser');
@@ -964,7 +964,23 @@ sudo tee "\${WEB_DIR}/index.html" > /dev/null << EOF_HTML
       btn.className = "copy-btn";
       btn.textContent = "복사";
       btn.onclick = async () => {
-        await navigator.clipboard.writeText(text);
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            throw new Error("Clipboard API unavailable");
+          }
+        } catch {
+          const area = document.createElement("textarea");
+          area.value = text;
+          area.setAttribute("readonly", "");
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand("copy");
+          area.remove();
+        }
         btn.textContent = "복사됨";
         setTimeout(() => (btn.textContent = "복사"), 1500);
       };
