@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GNS3 인터랙티브 실습 허브</title>
+  <meta
+    name="description"
+    content="GNS3 VM 기반 네트워크·리눅스 클라우드 이미지 커스터마이징 및 SSH 키 배포 수업 실습 웹 허브"
+  />
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">본문으로 바로가기</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-mark" aria-hidden="true">G3</span>
+        <span class="brand-text">
+          <strong>GNS3 실습 허브</strong>
+          <small>Interactive GNS3 Lab Guides</small>
+        </span>
+      </a>
+      <nav class="header-nav" aria-label="주 탐색">
+        <a class="nav-link" href="#modules">실습 모듈</a>
+        <a class="nav-link" href="#usage">활용 안내</a>
+        <a
+          class="nav-link"
+          href="https://github.com/konghyunsic/gns3"
+          target="_blank"
+          rel="noopener noreferrer"
+        >GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="container">
+    <section class="hub-hero">
+      <div class="module-tags">
+        <span class="chip chip-accent">GNS3 VM 실습 포털</span>
+        <span class="chip chip-mint">무설치 정적 웹</span>
+        <span class="chip">복사 · .sh 다운로드 · 진행률 저장</span>
+      </div>
+      <h1>GNS3 수업용 인터랙티브 실습 허브</h1>
+      <p>
+        PDF 교안의 긴 CLI 명령과 자동화 스크립트를 줄바꿈 깨짐 없이 바로 복사·다운로드하고,
+        본인 실습 환경의 IP·게이트웨이·경로·계정명에 맞춰 실시간으로 치환해 따라 할 수 있도록 만든 실습 포털입니다.
+      </p>
+      <div class="hub-actions">
+        <a class="btn btn-primary" href="./labs/rocky-image/">Rocky Linux 10 이미지 실습 열기 →</a>
+        <a
+          class="btn btn-outline"
+          href="https://github.com/konghyunsic/gns3"
+          target="_blank"
+          rel="noopener noreferrer"
+        >저장소 소스 보기</a>
+      </div>
+      <div class="hub-summary">
+        <span id="hub-progress-summary">수록 모듈 1개 · 브라우저 진행률 자동 연동</span>
+        <span>모든 명령·스크립트는 <code>bash -n</code> 자동 문법 검증 통과</span>
+      </div>
+    </section>
+
+    <section id="modules" aria-labelledby="heading-modules">
+      <h2 id="heading-modules" class="section-title">수록 실습 모듈</h2>
+      <div class="module-grid" id="module-grid">
+        <!-- Fallback static card when JS is disabled -->
+        <article class="module-card">
+          <div>
+            <div class="module-tags">
+              <span class="chip chip-accent">GNS3 VM</span>
+              <span class="chip chip-mint">Rocky Linux 10</span>
+              <span class="chip">SSH Key Portal</span>
+            </div>
+            <h3>GNS3 Rocky Linux 10 이미지 설정 &amp; SSH 키 배포</h3>
+            <p>
+              virt-customize, cloud-init(seed.iso), SSH 인증키 배포 웹 포털 3가지 방식으로 Rocky 10 이미지를 구성하고 키 전용 SSH 접속을 검증합니다.
+            </p>
+            <div class="module-meta">원본 PDF: GNS3 Rocky 이미지 설정.pdf</div>
+          </div>
+          <a class="btn btn-primary" href="./labs/rocky-image/">실습 시작하기 →</a>
+        </article>
+      </div>
+    </section>
+
+    <section id="usage" class="card" aria-labelledby="heading-usage">
+      <h2 id="heading-usage" class="section-title">수업 현장 활용 팁</h2>
+      <div class="guide-grid">
+        <div class="guide-box">
+          <h3>1. 파라미터 먼저 맞추기</h3>
+          <p>실습 상단 커스터마이저에서 본인 IP 대역·경로·계정명을 입력하면 모든 명령과 <code>.sh</code> 스크립트가 한 번에 바뀝니다.</p>
+        </div>
+        <div class="guide-box">
+          <h3>2. 모든 노드는 GNS3 VM</h3>
+          <p>Cloud, Ethernet Hub, Rocky Linux 10 아이콘 생성 시 Local Server가 아니라 반드시 <strong>GNS3 VM</strong>을 선택하세요.</p>
+        </div>
+        <div class="guide-box">
+          <h3>3. 스크립트 직접 다운로드</h3>
+          <p>복사 중 줄바꿈 오류가 걱정되면 <code>.sh 다운로드</code> 버튼으로 완성 파일을 받아 GNS3 VM에서 바로 실행하세요.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>GNS3 Interactive Lab Hub · Static GitHub Pages Edition</span>
+      <a href="https://github.com/konghyunsic/gns3" target="_blank" rel="noopener noreferrer">konghyunsic/gns3</a>
+    </div>
+  </footer>
+
+  <script type="module" src="./assets/hub.js"></script>
+</body>
+</html>
