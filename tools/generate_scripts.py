@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -45,19 +46,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def generate_scripts(raw_config: dict[str, str], out_dir: Path) -> list[Path]:
-    result = subprocess.run(
-        [
-            "node",
-            "--input-type=module",
-            "-e",
-            NODE_RUNNER,
-            TEMPLATES_MJS.as_uri(),
-            json.dumps(raw_config),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    node_bin = shutil.which("node")
+    if node_bin is None:
+        raise ValueError(
+            "Node.js(node)를 찾을 수 없습니다. Node.js 18 이상을 설치한 뒤 다시 실행해 주세요."
+        )
+
+    try:
+        result = subprocess.run(
+            [
+                node_bin,
+                "--input-type=module",
+                "-e",
+                NODE_RUNNER,
+                TEMPLATES_MJS.as_uri(),
+                json.dumps(raw_config),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise ValueError(
+            "Node.js(node)를 실행할 수 없습니다. Node.js 18 이상을 설치한 뒤 다시 실행해 주세요."
+        ) from exc
     if result.returncode != 0:
         msg = result.stderr.strip() or result.stdout.strip() or "Failed to generate scripts"
         raise ValueError(msg)

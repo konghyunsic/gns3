@@ -6,8 +6,8 @@ SITE_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8080}"
 
-if [[ ! "${PORT}" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
-    echo "[ERROR] PORT는 1~65535 사이의 정수여야 합니다: ${PORT}" >&2
+if [[ ! "${PORT}" =~ ^[1-9][0-9]*$ ]] || (( 10#${PORT} < 1 || 10#${PORT} > 65535 )); then
+    echo "[ERROR] PORT는 앞자리 0 없는 1~65535 사이의 정수여야 합니다: ${PORT}" >&2
     exit 1
 fi
 

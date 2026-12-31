@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 from html.parser import HTMLParser
 from pathlib import Path
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -43,15 +46,18 @@ SECRET_PATTERNS = [
 ]
 
 
-class LinkCollector(HTMLParser):
+class LinkAndIdCollector(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.refs: list[str] = []
+        self.ids: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         for name, value in attrs:
             if name in ("href", "src") and value:
                 self.refs.append(value)
+            elif name == "id" and value:
+                self.ids.add(value)
 
 
 class SiteIntegrityTests(unittest.TestCase):
@@ -69,7 +75,7 @@ class SiteIntegrityTests(unittest.TestCase):
         self.assertGreaterEqual(len(html_files), 3, "Expected root hub, labs portal, and lab HTML files")
 
         for html_file in html_files:
-            parser = LinkCollector()
+            parser = LinkAndIdCollector()
             parser.feed(html_file.read_text(encoding="utf-8"))
             for ref in parser.refs:
                 if ref.startswith(SKIP_PREFIXES):
@@ -84,6 +90,33 @@ class SiteIntegrityTests(unittest.TestCase):
                     target.is_file(),
                     f"Broken local reference '{ref}' in {html_file.relative_to(REPO_ROOT)} -> {target}",
                 )
+
+    def test_markdown_local_links_and_html_anchors_resolve(self) -> None:
+        md_files = sorted((REPO_ROOT / "textbook").glob("*.md"))
+        self.assertGreaterEqual(len(md_files), 1)
+        link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+
+        for md_file in md_files:
+            text = md_file.read_text(encoding="utf-8")
+            for raw_ref in link_re.findall(text):
+                if raw_ref.startswith(SKIP_PREFIXES):
+                    continue
+                path_part, _, fragment = raw_ref.partition("#")
+                target = (md_file.parent / path_part).resolve()
+                if target.is_dir():
+                    target = target / "index.html"
+                self.assertTrue(
+                    target.is_file(),
+                    f"Broken Markdown link '{raw_ref}' in {md_file.relative_to(REPO_ROOT)}",
+                )
+                if fragment and target.suffix == ".html":
+                    parser = LinkAndIdCollector()
+                    parser.feed(target.read_text(encoding="utf-8"))
+                    self.assertIn(
+                        fragment,
+                        parser.ids,
+                        f"Missing anchor #{fragment} in {target.relative_to(REPO_ROOT)} referenced by {md_file.name}",
+                    )
 
     def test_no_secrets_or_hardcoded_pdf_password(self) -> None:
         shipped_exts = {".html", ".css", ".js", ".mjs", ".md", ".sh", ".py", ".template"}
@@ -134,10 +167,10 @@ class SiteIntegrityTests(unittest.TestCase):
             self.assertGreaterEqual(opens, 1, f"Expected collapsible answers in {chapter.name}")
             self.assertEqual(opens, closes, f"Unbalanced <details> tags in {chapter.name}")
 
-    def test_tools_scripts_in_sync_with_templates(self) -> None:
+    def test_tools_scripts_in_sync_with_templates_and_handles_missing_node(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             res = subprocess.run(
-                ["python3", str(REPO_ROOT / "tools" / "generate_scripts.py"), "--out-dir", tmpdir],
+                [sys.executable, str(REPO_ROOT / "tools" / "generate_scripts.py"), "--out-dir", tmpdir],
                 cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,
@@ -151,7 +184,7 @@ class SiteIntegrityTests(unittest.TestCase):
 
             bad = subprocess.run(
                 [
-                    "python3",
+                    sys.executable,
                     str(REPO_ROOT / "tools" / "generate_scripts.py"),
                     "--target-ip",
                     "999.0.0.1",
@@ -164,6 +197,20 @@ class SiteIntegrityTests(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(bad.returncode, 0, "Expected invalid target-ip to fail")
+
+            no_node_env = dict(os.environ)
+            no_node_env["PATH"] = "/nonexistent"
+            missing_node = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "tools" / "generate_scripts.py"), "--out-dir", tmpdir],
+                cwd=REPO_ROOT,
+                env=no_node_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(missing_node.returncode, 0)
+            self.assertIn("[ERROR]", missing_node.stderr)
+            self.assertNotIn("Traceback", missing_node.stderr)
 
     def test_deploy_scripts_dry_run_and_validation(self) -> None:
         installer = str(REPO_ROOT / "deploy" / "install-nginx.sh")
@@ -179,9 +226,17 @@ class SiteIntegrityTests(unittest.TestCase):
         self.assertIn("server_name gns3.local;", ok.stdout)
         self.assertIn("location ~ /\\.", ok.stdout)
         self.assertIn("default_type application/javascript;", ok.stdout)
+        # Blocked dirs regex must handle both /tests and /tests/ and appear before \.mjs$
+        block_idx = ok.stdout.find("(?:tests|docs|deploy|textbook|tools)(?:/|$)")
+        mjs_idx = ok.stdout.find("location ~* \\.mjs$")
+        self.assertNotEqual(block_idx, -1, "Expected unified non-web directory 404 block without trailing-slash bypass")
+        self.assertLess(block_idx, mjs_idx, "Non-web directory 404 block must precede .mjs location")
 
         for bad_args in (
             ["--port", "70000", "--dry-run"],
+            ["--port", "099999", "--dry-run"],
+            ["--port", "080", "--dry-run"],
+            ["--port"],
             ["--server-name", "bad;name", "--dry-run"],
             ["--conf-name", "../evil.conf", "--dry-run"],
         ):
@@ -193,18 +248,35 @@ class SiteIntegrityTests(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(res.returncode, 0, f"Expected failure for {bad_args}")
+            self.assertIn("[ERROR]", res.stderr, f"Expected clear [ERROR] message for {bad_args}")
 
-        serve_env = dict(os.environ)
-        serve_env["PORT"] = "70000"
-        bad_serve = subprocess.run(
-            [str(REPO_ROOT / "deploy" / "serve.sh")],
-            cwd=REPO_ROOT,
-            env=serve_env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(bad_serve.returncode, 0, "Expected serve.sh to reject out-of-range PORT")
+        # Reject unsafe --site-root paths containing spaces or Nginx/sed metacharacters
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_root = Path(tmpdir) / "bad dir;name"
+            bad_root.mkdir()
+            (bad_root / "index.html").write_text("<h1>test</h1>", encoding="utf-8")
+            bad_site = subprocess.run(
+                [installer, "--site-root", str(bad_root), "--dry-run"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_site.returncode, 0, "Expected unsafe --site-root to fail")
+            self.assertIn("[ERROR]", bad_site.stderr)
+
+        for bad_port in ("70000", "0808", "099999"):
+            serve_env = dict(os.environ)
+            serve_env["PORT"] = bad_port
+            bad_serve = subprocess.run(
+                [str(REPO_ROOT / "deploy" / "serve.sh")],
+                cwd=REPO_ROOT,
+                env=serve_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_serve.returncode, 0, f"Expected serve.sh to reject PORT={bad_port}")
 
     def test_node_unit_and_contract_tests_pass(self) -> None:
         test_files = sorted(str(p) for p in (REPO_ROOT / "tests").glob("*.test.mjs"))

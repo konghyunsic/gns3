@@ -56,7 +56,7 @@ sudo apt update && sudo apt install -y libguestfs-tools
    md5sum /opt/gns3/images/QEMU/Rocky-10-GenericCloud-Base.latest.x86_64.qcow2 | awk '{print $1}' > /opt/gns3/images/QEMU/Rocky-10-GenericCloud-Base.latest.x86_64.qcow2.md5sum
    ```
 
-원클릭 완성 스크립트는 [`tools/scripts/setup_rocky_image.sh`](../tools/scripts/setup_rocky_image.sh)에서 확인하거나 [인터랙티브 실습 페이지](../labs/rocky-image/index.html#method-1)에서 본인 IP에 맞게 생성할 수 있습니다.
+원클릭 완성 스크립트는 [`tools/scripts/setup_rocky_image.sh`](../tools/scripts/setup_rocky_image.sh)에서 확인하거나 [인터랙티브 실습 페이지](../labs/rocky-image/index.html#panel-method-1)에서 본인 IP에 맞게 생성할 수 있습니다.
 
 ---
 
