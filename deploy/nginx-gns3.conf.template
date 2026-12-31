@@ -1,0 +1,36 @@
+server {
+    listen __PORT__;
+    listen [::]:__PORT__;
+    server_name __SERVER_NAME__;
+
+    root __SITE_ROOT__;
+    index index.html;
+
+    # Security headers
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # Block hidden files (.git, .gitignore, .superpowers, etc.)
+    location ~ /\. {
+        return 404;
+    }
+
+    # Block non-web repository directories and source/doc files
+    location ^~ /tests/ { return 404; }
+    location ^~ /docs/ { return 404; }
+    location ^~ /deploy/ { return 404; }
+    location ^~ /textbook/ { return 404; }
+    location ^~ /tools/ { return 404; }
+    location ~* \.(?:md|py|bak|tmp|swp|log|env)$ { return 404; }
+
+    # Ensure ES module (.mjs) files always serve with JavaScript MIME type
+    location ~* \.mjs$ {
+        default_type application/javascript;
+        try_files $uri =404;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
