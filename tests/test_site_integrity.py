@@ -1,7 +1,9 @@
 from html.parser import HTMLParser
 from pathlib import Path
+import os
 import re
 import subprocess
+import tempfile
 import unittest
 
 
@@ -12,10 +14,23 @@ REQUIRED_FILES = [
     "README.md",
     "assets/styles.css",
     "assets/hub.js",
+    "labs/index.html",
+    "labs/README.md",
     "labs/rocky-image/index.html",
     "labs/rocky-image/lab.css",
     "labs/rocky-image/templates.mjs",
     "labs/rocky-image/app.mjs",
+    "textbook/01_gns3_rocky10_image_setup.md",
+    "tools/README.md",
+    "tools/generate_scripts.py",
+    "tools/scripts/setup_rocky_image.sh",
+    "tools/scripts/create_seed_iso.sh",
+    "tools/scripts/deploy_ssh_key_portal.sh",
+    "deploy/README.md",
+    "deploy/serve.sh",
+    "deploy/install-nginx.sh",
+    "deploy/nginx-gns3.conf.template",
+    "deploy/gns3-web.service.template",
 ]
 
 SKIP_PREFIXES = ("http://", "https://", "#", "mailto:", "data:", "javascript:")
@@ -51,7 +66,7 @@ class SiteIntegrityTests(unittest.TestCase):
             for p in REPO_ROOT.rglob("*.html")
             if ".superpowers" not in p.parts and ".git" not in p.parts
         ]
-        self.assertGreaterEqual(len(html_files), 2, "Expected hub and lab HTML files")
+        self.assertGreaterEqual(len(html_files), 3, "Expected root hub, labs portal, and lab HTML files")
 
         for html_file in html_files:
             parser = LinkCollector()
@@ -71,7 +86,7 @@ class SiteIntegrityTests(unittest.TestCase):
                 )
 
     def test_no_secrets_or_hardcoded_pdf_password(self) -> None:
-        shipped_exts = {".html", ".css", ".js", ".mjs", ".md"}
+        shipped_exts = {".html", ".css", ".js", ".mjs", ".md", ".sh", ".py", ".template"}
         for path in REPO_ROOT.rglob("*"):
             if not path.is_file():
                 continue
@@ -88,6 +103,108 @@ class SiteIntegrityTests(unittest.TestCase):
                     pattern.search(content),
                     f"Sensitive pattern {pattern.pattern!r} matched in {rel}",
                 )
+
+    def test_all_shell_scripts_pass_bash_n(self) -> None:
+        scripts = sorted(
+            p
+            for p in REPO_ROOT.rglob("*.sh")
+            if ".git" not in p.parts and ".superpowers" not in p.parts
+        )
+        self.assertGreaterEqual(len(scripts), 5)
+        for script in scripts:
+            res = subprocess.run(
+                ["bash", "-n", str(script)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"bash -n failed for {script.relative_to(REPO_ROOT)}:\n{res.stderr}",
+            )
+
+    def test_textbook_details_tags_balanced(self) -> None:
+        chapters = sorted((REPO_ROOT / "textbook").glob("*.md"))
+        self.assertGreaterEqual(len(chapters), 1)
+        for chapter in chapters:
+            text = chapter.read_text(encoding="utf-8")
+            opens = len(re.findall(r"<details>", text))
+            closes = len(re.findall(r"</details>", text))
+            self.assertGreaterEqual(opens, 1, f"Expected collapsible answers in {chapter.name}")
+            self.assertEqual(opens, closes, f"Unbalanced <details> tags in {chapter.name}")
+
+    def test_tools_scripts_in_sync_with_templates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = subprocess.run(
+                ["python3", str(REPO_ROOT / "tools" / "generate_scripts.py"), "--out-dir", tmpdir],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            for name in ("setup_rocky_image.sh", "create_seed_iso.sh", "deploy_ssh_key_portal.sh"):
+                generated = (Path(tmpdir) / name).read_text(encoding="utf-8")
+                committed = (REPO_ROOT / "tools" / "scripts" / name).read_text(encoding="utf-8")
+                self.assertEqual(generated, committed, f"tools/scripts/{name} drifted from templates.mjs")
+
+            bad = subprocess.run(
+                [
+                    "python3",
+                    str(REPO_ROOT / "tools" / "generate_scripts.py"),
+                    "--target-ip",
+                    "999.0.0.1",
+                    "--out-dir",
+                    tmpdir,
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0, "Expected invalid target-ip to fail")
+
+    def test_deploy_scripts_dry_run_and_validation(self) -> None:
+        installer = str(REPO_ROOT / "deploy" / "install-nginx.sh")
+        ok = subprocess.run(
+            [installer, "--port", "8088", "--server-name", "gns3.local", "--dry-run"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("listen 8088;", ok.stdout)
+        self.assertIn("server_name gns3.local;", ok.stdout)
+        self.assertIn("location ~ /\\.", ok.stdout)
+        self.assertIn("default_type application/javascript;", ok.stdout)
+
+        for bad_args in (
+            ["--port", "70000", "--dry-run"],
+            ["--server-name", "bad;name", "--dry-run"],
+            ["--conf-name", "../evil.conf", "--dry-run"],
+        ):
+            res = subprocess.run(
+                [installer, *bad_args],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0, f"Expected failure for {bad_args}")
+
+        serve_env = dict(os.environ)
+        serve_env["PORT"] = "70000"
+        bad_serve = subprocess.run(
+            [str(REPO_ROOT / "deploy" / "serve.sh")],
+            cwd=REPO_ROOT,
+            env=serve_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(bad_serve.returncode, 0, "Expected serve.sh to reject out-of-range PORT")
 
     def test_node_unit_and_contract_tests_pass(self) -> None:
         test_files = sorted(str(p) for p in (REPO_ROOT / "tests").glob("*.test.mjs"))
